@@ -1,6 +1,10 @@
 // Telegram bot: thin transport + update routing. All business rules live in domain.js; this file only translates.
 // Idempotency: every update_id is processed once (processed_updates); duplicate taps and retries are no-ops.
+import dns from 'node:dns';
 import { log } from './logger.js';
+
+// Hosts with working IPv6 but broken IPv6 routes time out on Telegram; prefer IPv4 first.
+dns.setDefaultResultOrder?.('ipv4first');
 import { resolveDue, formatLocal } from './time.js';
 import * as D from './domain.js';
 
@@ -10,19 +14,28 @@ export class BotAPI {
     this.fetch = fetchImpl;
   }
 
-  async call(method, params = {}) {
+  async call(method, params = {}, attempts = 3) {
     let res;
-    try {
-      res = await this.fetch(`https://api.telegram.org/bot${this.token}/${method}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(params),
-        signal: AbortSignal.timeout(35_000),
-      });
-    } catch (err) {
-      // "fetch failed" hides the real cause; the underlying network code (ENOTFOUND, ETIMEDOUT, ...) is in err.cause.
-      const code = err.cause?.code || err.cause?.message || err.name || 'unknown';
-      throw new Error(`telegram_${method}_network: ${code}`);
+    for (let i = 1; ; i++) {
+      try {
+        res = await this.fetch(`https://api.telegram.org/bot${this.token}/${method}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(params),
+          signal: AbortSignal.timeout(35_000),
+        });
+        break;
+      } catch (err) {
+        // Retry network-level failures with a short backoff. A timed-out send may already have arrived;
+        // that duplicate risk is small next to a student getting no reply at all.
+        if (i < attempts && method !== 'getUpdates') {
+          await new Promise((r) => setTimeout(r, 1000 * i));
+          continue;
+        }
+        // "fetch failed" hides the real cause; the underlying network code (ENOTFOUND, ETIMEDOUT, ...) is in err.cause.
+        const code = err.cause?.code || err.cause?.message || err.name || 'unknown';
+        throw new Error(`telegram_${method}_network: ${code}`);
+      }
     }
     const json = await res.json().catch(() => ({}));
     if (!json.ok) throw new Error(`telegram_${method}_failed: ${json.description ?? res.status}`);
