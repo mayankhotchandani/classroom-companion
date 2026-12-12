@@ -110,7 +110,7 @@ export function createBot({ db, llm, api, miniAppUrl, timezoneFor = () => 'Asia/
       else if (update.message) await onMessage(update.message, update.update_id);
     } catch (err) {
       // One bad update must never stop the poll loop. Log it and tell the user something safe.
-      log('update_failed', { updateId: update.update_id, reason: err.code ?? 'error' });
+      log('update_failed', { updateId: update.update_id, reason: (err.code ?? err.message ?? 'error').toString().slice(0, 160) });
       const chatId = update.message?.chat.id ?? update.callback_query?.message?.chat.id;
       if (chatId) await api.sendMessage(chatId, 'Something went wrong on my side. Please try again.').catch(() => {});
     } finally {
@@ -151,7 +151,8 @@ export function createBot({ db, llm, api, miniAppUrl, timezoneFor = () => 'Asia/
         code_already_used: 'That code was already used. Ask your teacher for a new one.',
         code_expired: 'That code has expired. Ask your teacher for a new one.',
         other_school: 'This account already belongs to another school, so I cannot link it here. Please ask your coordinator.',
-      }[res.reason];
+        wrong_person: 'This code was issued for a different person. Please check the code, or ask your teacher for a new one.',
+      }[res.reason] || 'That code could not be used. Please ask your teacher for a new one.';
       return reply(chatId, msg);
     }
     const cls = D.classOf(db, res.classId);
