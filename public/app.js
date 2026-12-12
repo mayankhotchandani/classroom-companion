@@ -122,6 +122,7 @@ async function classView(classId) {
     const d = await api('GET', `/api/teacher/classes/${classId}`);
     setView(
       el('h2', {}, d.className),
+      el('div', { style: 'margin:8px 0' }, el('button', { class: 'btn primary', onclick: () => newAssignmentView(classId) }, '+ New assignment')),
       el('h2', {}, 'Assignments'),
       ...d.assignments.map((a) => el('div', { class: 'card' },
         el('div', { class: 'row' }, el('strong', {}, a.title), el('span', { class: 'muted' }, a.status === 'cancelled' ? 'Cancelled' : `due ${fmt(a.due_at)}`)),
@@ -187,6 +188,46 @@ async function assignmentView(assignmentId) {
         el('div', { style: 'margin-top:12px' }, el('button', { class: 'btn danger', onclick: cancel }, 'Cancel assignment'))),
     );
   } catch (err) { showError(err); }
+}
+
+// Form fallback for creating an assignment. Works without the AI assistant.
+async function newAssignmentView(classId) {
+  const title = el('input', { type: 'text', maxlength: 120, placeholder: 'e.g. Exercise 4.2' });
+  const instructions = el('textarea', { rows: 4, maxlength: 1000, placeholder: 'e.g. Questions 1 to 8' });
+  const due = el('input', { type: 'datetime-local' });
+  const status = el('div', { class: 'muted' });
+  const submit = async () => {
+    if (!title.value.trim() || !instructions.value.trim() || !due.value) {
+      status.textContent = 'Please fill in the title, instructions, and due date.';
+      return;
+    }
+    status.textContent = 'Assigning…';
+    try {
+      const out = await api('POST', `/api/teacher/classes/${classId}/assignments`, {
+        title: title.value.trim(),
+        instructions: instructions.value.trim(),
+        dueAt: new Date(due.value).toISOString(),
+      });
+      status.textContent = `Assigned to ${out.recipients} student(s). ${out.notified} notified on Telegram.`;
+      setTimeout(() => classView(classId), 1200);
+    } catch (err) {
+      const reason = err.body?.error;
+      status.textContent = reason === 'due_in_past' ? 'The due date must be in the future.'
+        : reason === 'bad_fields' ? 'Title or instructions are too long or empty.'
+        : `Could not assign (${reason || err.message}).`;
+    }
+  };
+  setView(
+    el('button', { class: 'btn', onclick: () => classView(classId) }, '← Back'),
+    el('h2', {}, 'New assignment'),
+    el('div', { class: 'card' },
+      el('label', {}, 'Title'), title,
+      el('label', {}, 'Instructions'), instructions,
+      el('label', {}, 'Due date and time (school time)'), due,
+      el('label', {}, 'Students: the whole class'),
+      el('div', { style: 'margin-top:12px' }, el('button', { class: 'btn primary', onclick: submit }, 'Assign')),
+      status),
+  );
 }
 
 // ---------- student ----------
