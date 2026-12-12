@@ -152,7 +152,13 @@ async function assignmentView(assignmentId) {
           { studentId: Number(studentSel.value), body: feedbackBox.value, verdict: verdict.value }, { 'idempotency-key': idem });
         status.textContent = 'Feedback sent.';
         feedbackBox.value = '';
-      } catch (err) { status.textContent = `Could not send (${err.body?.error || err.message}).`; }
+      } catch (err) {
+        const reason = err.body?.error;
+        status.textContent = reason === 'nothing_submitted'
+          ? 'Feedback is available after this student submits their work.'
+          : reason === 'cancelled' ? 'This assignment was cancelled.'
+          : `Could not send (${reason || err.message}).`;
+      }
     };
     const saveDue = async () => {
       if (!dueInput.value) return;
@@ -161,11 +167,26 @@ async function assignmentView(assignmentId) {
         status.textContent = 'Deadline updated. Students were told.';
       } catch (err) { status.textContent = `Could not update (${err.body?.error || err.message}).`; }
     };
-    const cancel = async () => {
-      if (!confirm('Cancel this assignment for everyone?')) return;
-      try { await api('POST', `/api/teacher/assignments/${assignmentId}/cancel`); assignmentView(assignmentId); }
-      catch (err) { status.textContent = `Could not cancel (${err.body?.error || err.message}).`; }
-    };
+    // Telegram's in-app browser blocks confirm() popups, so cancelling takes two taps instead.
+    let cancelArmed = false;
+    const cancelBtn = el('button', { class: 'btn danger' }, 'Cancel assignment');
+    cancelBtn.addEventListener('click', async () => {
+      if (!cancelArmed) {
+        cancelArmed = true;
+        cancelBtn.textContent = 'Tap again to cancel for everyone';
+        return;
+      }
+      status.textContent = 'Cancelling…';
+      try {
+        await api('POST', `/api/teacher/assignments/${assignmentId}/cancel`);
+        status.textContent = 'Cancelled. Students were told.';
+        setTimeout(() => assignmentView(assignmentId), 800);
+      } catch (err) {
+        cancelArmed = false;
+        cancelBtn.textContent = 'Cancel assignment';
+        status.textContent = `Could not cancel (${err.body?.error || err.message}).`;
+      }
+    });
 
     setView(
       el('button', { class: 'btn', onclick: () => (teacherTab === 'attention' ? attentionView() : classesView()) }, '← Back'),
@@ -185,7 +206,7 @@ async function assignmentView(assignmentId) {
       el('div', { class: 'card' }, el('h2', {}, 'Change deadline'),
         el('label', {}, 'New due date and time (school time)'), dueInput,
         el('div', { style: 'margin-top:8px' }, el('button', { class: 'btn', onclick: saveDue }, 'Update deadline')),
-        el('div', { style: 'margin-top:12px' }, el('button', { class: 'btn danger', onclick: cancel }, 'Cancel assignment'))),
+        el('div', { style: 'margin-top:12px' }, cancelBtn)),
     );
   } catch (err) { showError(err); }
 }
