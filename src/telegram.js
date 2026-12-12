@@ -11,12 +11,19 @@ export class BotAPI {
   }
 
   async call(method, params = {}) {
-    const res = await this.fetch(`https://api.telegram.org/bot${this.token}/${method}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(params),
-      signal: AbortSignal.timeout(35_000),
-    });
+    let res;
+    try {
+      res = await this.fetch(`https://api.telegram.org/bot${this.token}/${method}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(params),
+        signal: AbortSignal.timeout(35_000),
+      });
+    } catch (err) {
+      // "fetch failed" hides the real cause; the underlying network code (ENOTFOUND, ETIMEDOUT, ...) is in err.cause.
+      const code = err.cause?.code || err.cause?.message || err.name || 'unknown';
+      throw new Error(`telegram_${method}_network: ${code}`);
+    }
     const json = await res.json().catch(() => ({}));
     if (!json.ok) throw new Error(`telegram_${method}_failed: ${json.description ?? res.status}`);
     return json.result;
