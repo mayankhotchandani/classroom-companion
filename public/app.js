@@ -174,7 +174,7 @@ async function assignmentView(assignmentId) {
         el('tbody', {}, a.recipients.map((r) => el('tr', {},
           el('td', {}, r.display_name),
           el('td', {}, el('span', { class: `pill ${r.state === 'blocked' ? 'blocked' : r.state === 'completed' ? 'completed' : ''}` }, STATE_LABEL[r.state] || r.state)),
-          el('td', { class: 'muted' }, r.blocked_reason || (r.last_activity_at ? `active ${fmt(r.last_activity_at)}` : '')))))))),
+          el('td', { class: 'muted' }, r.blocked_reason || (r.last_activity_at ? `active ${fmt(r.last_activity_at)}` : ''))))))),
       el('div', { class: 'card' }, el('h2', {}, 'Feedback'),
         el('label', {}, 'Student'), studentSel,
         el('label', {}, 'Verdict'), verdict,
