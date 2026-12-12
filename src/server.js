@@ -95,6 +95,23 @@ export function createApp({ db, llm, api, bot, botToken, adminToken, webhookSecr
         return sendJson(res, 200, { items: D.attentionItems(db, user.id, now()) });
       }
 
+      // Form fallback: create an assignment without the model. Same rules as the bot's Confirm step.
+      if (route === 'POST teacher/classes/:id/assignments') {
+        const body = await readBody(req);
+        const classId = Number(parts[3]);
+        const title = String(body.title ?? '').trim();
+        const instructions = String(body.instructions ?? '').trim();
+        const dueAt = new Date(body.dueAt);
+        if (!title || title.length > 120 || !instructions || instructions.length > 1000) {
+          return sendJson(res, 400, { error: 'bad_fields' });
+        }
+        if (Number.isNaN(dueAt.getTime())) return sendJson(res, 400, { error: 'bad_due' });
+        const targets = Array.isArray(body.targetStudentIds) ? body.targetStudentIds.map(Number) : null;
+        const out = D.createAssignment(db, user.id, classId, { title, instructions, dueAt, targetStudentIds: targets }, now());
+        const sent = await bot.notifyAssignment(out.assignmentId);
+        return sendJson(res, 200, { assignmentId: out.assignmentId, recipients: out.recipients, notified: sent });
+      }
+
       if (route === 'GET teacher/classes/:id') {
         const classId = Number(parts[3]);
         return sendJson(res, 200, D.teacherClassView(db, user.id, classId));
