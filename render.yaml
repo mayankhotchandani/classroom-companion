@@ -1,0 +1,41 @@
+# Render Blueprint: creates the web service from this repository.
+# Secrets are NOT stored here. You enter BOT_TOKEN and MINI_APP_URL in the Render dashboard.
+services:
+  - type: web
+    name: classroom-companion
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install --omit=dev
+    # Seeds the pilot data on first start (a no-op afterwards), then starts the server.
+    startCommand: node scripts/seed.js && node src/server.js
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22.13.0"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_PATH
+        value: ./data/classroom.db
+      - key: TZ
+        value: Asia/Kolkata
+      - key: DEV_AUTH
+        value: "0"
+      - key: BOT_DISABLED
+        value: "0"
+      - key: BOT_MODE
+        value: webhook
+      - key: TELEGRAM_WEBHOOK_SECRET
+        generateValue: true
+      - key: REMIND_INTERVAL_MINUTES
+        value: "15"
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: BOT_TOKEN
+        sync: false
+      - key: MINI_APP_URL
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: LLM_MODEL
+        value: claude-haiku-5-5
