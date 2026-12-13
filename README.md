@@ -2,7 +2,7 @@
 
 A Telegram bot and Mini App that helps a teacher assign work in plain language, follow up with students, collect submissions, and see who needs attention. Built for the Greenfield Public School pilot (Grade 8, sections 8A and 8B).
 
-Status: the server, domain rules, bot routing, Mini App, reminder job, seed data, and 61 automated tests are complete. **The live Telegram path has not been run end to end** from the build environment, because it could not reach `api.telegram.org`. See [Known limitations](#known-limitations).
+Status: deployed on Render and tested live with a teacher and a student on Telegram. Working end to end: invite linking, assignment creation (form), student replies (got it, stuck, submit), the teacher's attention list, deadline changes, cancellation, and feedback. The natural-language assignment path needs an Anthropic API key and is not enabled in the current deployment. 68 automated tests pass. See [Known limitations](#known-limitations).
 
 ## Contents
 
@@ -16,6 +16,7 @@ Status: the server, domain rules, bot routing, Mini App, reminder job, seed data
 - [Failure handling](#failure-handling)
 - [Observability](#observability)
 - [Tests and the live scenario](#tests-and-the-live-scenario)
+- [Live deployment status](#live-deployment-status)
 - [Known limitations](#known-limitations)
 - [What we deliberately left out](#what-we-deliberately-left-out)
 - [How AI tools were used](#how-ai-tools-were-used)
@@ -66,6 +67,8 @@ Key choices:
 - **All rules live in `src/domain.js`.** The bot and the HTTP API are thin translators. Neither touches SQL or decides permissions.
 
 ## Runbook
+
+Hosted on Render with a Telegram webhook (`BOT_MODE=webhook`). Locally, the bot uses long polling unless `BOT_MODE=webhook` is set.
 
 To deploy to GitHub and Render, see [docs/DEPLOY.md](docs/DEPLOY.md).
 
@@ -223,7 +226,7 @@ Tokens, invite codes, message bodies, and file references are never logged. The 
 ## Tests and the live scenario
 
 ```bash
-npm test     # 61 tests, no network, no real Telegram or model
+npm test     # 68 tests, no network, no real Telegram or model
 ```
 
 The suite covers:
@@ -233,6 +236,8 @@ The suite covers:
 - **State and duplicates**: state transitions, repeated updates, double-tap confirm, cancelled drafts, corrections, feedback rules, attention reasons.
 - **Reminders**: blocked students not nagged, unlinked students flagged to teachers, no double sends after restart, quiet hours, manual override, retry after delivery failure, template fallback.
 - **Identity and model**: signed `initData` accepted, tampering and stale data rejected, dev header refused in production, malformed model output contained, low confidence flagged, outages handled.
+- **Webhook** (`test/webhook.test.js`): requests without the secret token never reach the bot.
+- **Form fallback** (`test/form.test.js`): a teacher can create an assignment for their class only, with a future due date.
 - **Scenario** (`test/scenario.test.js`): the brief's live scenario in sixteen steps, through the real bot handlers and the real HTTP API, with only Telegram and the model replaced by recorders and scripts.
 
 The live scenario, as run by the tests:
@@ -244,19 +249,38 @@ The live scenario, as run by the tests:
 5. Aarav submits a photo. The teacher gives feedback, and the Mini App shows the final state.
 6. Wrong-context actions are rejected: Kavya opening 8A, Aarav opening the teacher view, an unlinked phone, and no identity at all.
 
+## Live deployment status
+
+Tested on the live Render service with one teacher and two students on Telegram.
+
+| Area | Status |
+|---|---|
+| Invite linking (teacher and student) | Working |
+| Assignment creation | Working through the Mini App form. The natural-language path works in code but is not enabled, because there is no model API key |
+| Student replies in chat (got it, progress, stuck, submit) | Working |
+| Teacher attention list with reasons | Working |
+| Deadline change, cancel | Working |
+| Feedback to student (Mini App and Telegram) | Working after the student submits |
+| Reminder job, manual trigger | Implemented and tested. Scheduled reminders were not observed over a full day on the live service |
+| Webhook registration | Working (`webhook_registered` on each deploy) |
+
 ## Known limitations
 
-- **Live Telegram was not exercised.** The build environment could not reach `api.telegram.org`. The Telegram code is tested with recorded calls, not against Telegram itself. The first live run should check: the bot receives `/start CODE`, the Mini App button opens with valid `initData`, and `sendMessage` reaches a real student account.
-- **The live model path was not exercised.** No API key was available in the build environment. The model client is tested with mocked responses. Prompt quality for real teacher and student messages is unmeasured.
-- **The Mini App UI was not checked in a browser.** It is plain HTML and JavaScript with no build step. Layout on small screens needs a visual pass.
-- **Attachments go to one assignment.** A photo or file is attached to the most urgent open assignment, and the bot says which one. If a student has several open items, they cannot choose; the teacher sees it in the Mini App.
-- **Feedback is sent from the Mini App only.** Teachers cannot reply to students in the chat.
-- **Students act from the bot only.** The student view in the Mini App shows status and feedback but does not have submit buttons.
+- **Natural-language assignment creation is not enabled.** The code path (model extracts title, instructions, and deadline, then the bot asks for Confirm) is covered by tests with mocked model responses. The live run used the form fallback because there is no `ANTHROPIC_API_KEY`. Prompt quality on real messages is unmeasured.
+- **Free hosting resets the database on every deploy.** Render's free disk is not persistent, so accounts, assignments, and states are lost on each deploy, and the seed recreates the demo school with new invite codes. A pilot needs a paid plan with a persistent disk.
+- **Free hosting sleeps when idle.** The first request after a quiet period can take up to 50 seconds.
+- **Network timeouts to Telegram happen occasionally on Render.** Some sends fail with `ETIMEDOUT`. The app retries three times and logs the error. The state change is saved even when the reply fails, so a student may not get a confirmation. A teacher sees the state in the app.
+- **The Mini App layout was checked in Telegram on a phone, not across screen sizes.** Plain HTML and JavaScript with no build step.
+- **Cancel and other destructive actions use two taps**, not a confirmation popup, because Telegram's in-app browser blocks `confirm()`.
+- **Attachments go to one assignment.** A photo or file is attached to the most urgent open assignment, and the bot names which one. A student with several open items cannot choose.
+- **Assigning to one student is bot-only.** The Mini App form assigns to the whole class.
+- **Feedback is sent from the Mini App only.** Teachers cannot reply in chat.
+- **Students act from the bot only.** The student view shows status and feedback but has no submit button.
 - **One school timezone.** Times and reminder windows assume Asia/Kolkata. The schema stores a timezone per school, but the Mini App's date display is hard-coded to IST.
 - **No voice notes, no "who is at risk" query, no file previews.** These were bonus items and are out of scope for this slice.
 - **Coordinator onboarding.** A coordinator can be granted only by the seed script. The coordinator view has no invite flow.
-- **Single process.** Polling and the reminder timer run in one process. Running two copies would double-poll Telegram. Telegram's update offset is stored in SQLite, but two processes polling at once is still unsupported.
-- **No HTTPS termination or rate limiting in the app.** Put it behind a platform that provides both.
+- **Single process.** Polling (local) or the webhook (hosted) and the reminder timer run in one process. Two running copies with the same bot token conflict.
+- **No rate limiting in the app.** Use a platform that provides it.
 
 ## What we deliberately left out
 
@@ -268,13 +292,17 @@ The live scenario, as run by the tests:
 
 ## How AI tools were used
 
-Claude Code wrote the first pass of the modules, tests, and this README, working from the brief. Where the output was wrong, the tests caught it and the code was corrected:
+Claude Code wrote the first pass of the modules, tests, and documentation from the brief. The tests and the live deployment caught the problems below, and each was fixed:
 
-- A nested-transaction bug in the domain layer (confirm calls create, and both opened transactions). Fixed with savepoints.
-- A tautological test assertion and a wrong expectation about quiet hours (06:59 IST is inside quiet hours). Both fixed.
-- A missing "not on Telegram" attention reason. The first version hid unlinked students from the teacher, which is the exact problem Meera described.
+- A nested-transaction bug in the domain layer (confirm called create, and both opened transactions). Fixed with savepoints.
+- Wrong test expectations, for example that 06:59 IST is outside quiet hours. It is inside them. Corrected, and the rule was kept.
+- Unlinked students were missing from the teacher's attention list, which is the exact "did not see it" problem from the brief. Added a "Not on Telegram yet" reason.
+- A rejected invite code had no reply text, so the bot sent an empty message. Every rejection now has a reply.
+- A syntax error in the Mini App script stopped the page from loading. Found by checking the file on its own.
+- Long polling was dropped on Render. Replaced with a webhook, which only accepts the secret token.
+- Cancel used a browser popup, which Telegram's in-app browser blocks. Replaced with a two-tap action.
 
-Decisions the AI did not make and that we would defend in the interview: the split between the bot (quick actions) and the Mini App (review and feedback), the choice that the model never sets deadlines or states, and the choice that a stuck student is not reminded.
+Decisions the AI did not make, which we would defend in the interview: the split between the bot (quick actions) and the Mini App (review and feedback), that the model never sets deadlines or states, that a stuck student is not reminded, and that the form is a supported fallback when the model is unavailable.
 
 ## Repository layout
 
