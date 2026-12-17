@@ -227,7 +227,10 @@ function submissionCard(s) {
 async function loadAttachment(eventId, box) {
   const placeholder = box.lastChild;
   try {
-    const res = await fetch(`/api/teacher/submissions/${eventId}/file`, { headers: headers() });
+    // Give up after 20 seconds, so a stuck download shows a message instead of loading forever.
+    const res = await fetch(`/api/teacher/submissions/${eventId}/file`, {
+      headers: headers(), signal: AbortSignal.timeout(20_000),
+    });
     if (!res.ok) throw new Error(String(res.status));
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
@@ -236,7 +239,7 @@ async function loadAttachment(eventId, box) {
       : el('a', { href: url, download: 'submission' }, 'Open submitted file');
     placeholder.replaceWith(node);
   } catch (err) {
-    placeholder.textContent = 'Attachment could not be loaded.';
+    placeholder.textContent = 'Attachment could not be loaded. Check your connection and reopen the assignment to try again.';
   }
 }
 
