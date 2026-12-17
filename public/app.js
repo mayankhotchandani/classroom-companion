@@ -138,6 +138,7 @@ async function classView(classId) {
 async function assignmentView(assignmentId) {
   try {
     const a = await api('GET', `/api/teacher/assignments/${assignmentId}`);
+    const subs = await api('GET', `/api/teacher/assignments/${assignmentId}/submissions`);
     const dueInput = el('input', { type: 'datetime-local' });
     const feedbackBox = el('textarea', { rows: 3, placeholder: 'Feedback for this student' });
     const verdict = el('select', {}, el('option', { value: 'complete' }, 'Complete'), el('option', { value: 'revise' }, 'Needs revision'));
@@ -197,6 +198,8 @@ async function assignmentView(assignmentId) {
           el('td', {}, r.display_name),
           el('td', {}, el('span', { class: `pill ${r.state === 'blocked' ? 'blocked' : r.state === 'completed' ? 'completed' : ''}` }, STATE_LABEL[r.state] || r.state)),
           el('td', { class: 'muted' }, r.blocked_reason || (r.last_activity_at ? `active ${fmt(r.last_activity_at)}` : ''))))))),
+      el('div', { class: 'card' }, el('h2', {}, 'Submissions'),
+        subs.items.length === 0 ? el('div', { class: 'muted' }, 'No submissions yet.') : subs.items.map(submissionCard)),
       el('div', { class: 'card' }, el('h2', {}, 'Feedback'),
         el('label', {}, 'Student'), studentSel,
         el('label', {}, 'Verdict'), verdict,
@@ -209,6 +212,32 @@ async function assignmentView(assignmentId) {
         el('div', { style: 'margin-top:12px' }, cancelBtn)),
     );
   } catch (err) { showError(err); }
+}
+
+// One student's submission: the text they sent, and any photo or file (loaded with the teacher's identity).
+function submissionCard(s) {
+  const box = el('div', { class: 'card' },
+    el('div', { class: 'row' }, el('strong', {}, s.student_name), el('span', { class: 'muted' }, fmt(s.created_at))),
+    s.body ? el('p', { style: 'white-space:pre-wrap' }, s.body) : null,
+    s.file_ref ? el('div', { class: 'muted' }, 'Loading attachment…') : null);
+  if (s.file_ref) loadAttachment(s.id, box);
+  return box;
+}
+
+async function loadAttachment(eventId, box) {
+  const placeholder = box.lastChild;
+  try {
+    const res = await fetch(`/api/teacher/submissions/${eventId}/file`, { headers: headers() });
+    if (!res.ok) throw new Error(String(res.status));
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const node = blob.type.startsWith('image/')
+      ? el('img', { src: url, alt: 'Submitted photo', style: 'max-width:100%;border-radius:8px' })
+      : el('a', { href: url, download: 'submission' }, 'Open submitted file');
+    placeholder.replaceWith(node);
+  } catch (err) {
+    placeholder.textContent = 'Attachment could not be loaded.';
+  }
 }
 
 // Form fallback for creating an assignment. Works without the AI assistant.
