@@ -117,6 +117,28 @@ export function createApp({ db, llm, api, bot, botToken, adminToken, webhookSecr
         return sendJson(res, 200, D.teacherClassView(db, user.id, classId));
       }
 
+      if (route === 'GET teacher/assignments/:id/submissions') {
+        return sendJson(res, 200, { items: D.teacherSubmissions(db, user.id, Number(parts[3])) });
+      }
+
+      // Attachment for a submission (photo or file). Telegram file ids are turned into downloads here,
+      // so the bot token never reaches the browser, and only teachers of that class get the file.
+      if (route === 'GET teacher/submissions/:id/file') {
+        const e = D.submissionForTeacher(db, user.id, Number(parts[3]));
+        if (!e.file_ref) return sendJson(res, 404, { error: 'no_file' });
+        let info;
+        try { info = await api.call('getFile', { file_id: e.file_ref }); }
+        catch (err) { return sendJson(res, 502, { error: 'file_unavailable' }); }
+        const upstream = await fetch(`https://api.telegram.org/file/bot${botToken}/${info.file_path}`);
+        if (!upstream.ok) return sendJson(res, 502, { error: 'file_unavailable' });
+        const bytes = Buffer.from(await upstream.arrayBuffer());
+        res.writeHead(200, {
+          'content-type': upstream.headers.get('content-type') || 'application/octet-stream',
+          'cache-control': 'private, no-store',
+        });
+        return res.end(bytes);
+      }
+
       if (route === 'GET teacher/assignments/:id') {
         return sendJson(res, 200, D.teacherAssignmentDetail(db, user.id, Number(parts[3])));
       }
