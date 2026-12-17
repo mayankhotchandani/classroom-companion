@@ -454,6 +454,25 @@ export function teacherAssignmentDetail(db, teacherId, assignmentId) {
   return { ...a, recipients };
 }
 
+// Submissions a teacher of the class can open: text and attachment reference, per student, newest first.
+export function teacherSubmissions(db, teacherId, assignmentId) {
+  const a = assignmentOf(db, assignmentId);
+  if (!a) throw new DomainError('not_found');
+  requireTeacherRead(db, teacherId, a.class_id);
+  return db.prepare(`SELECT e.id, e.body, e.file_ref, e.created_at, e.student_id, u.display_name AS student_name
+    FROM events e JOIN users u ON u.id = e.student_id
+    WHERE e.assignment_id = ? AND e.kind = 'submission' ORDER BY e.id DESC`).all(assignmentId);
+}
+
+// One submission, only if the caller teaches the class it belongs to.
+export function submissionForTeacher(db, teacherId, eventId) {
+  const e = db.prepare(`SELECT e.id, e.file_ref, a.class_id FROM events e JOIN assignments a ON a.id = e.assignment_id
+    WHERE e.id = ? AND e.kind = 'submission'`).get(eventId);
+  if (!e) throw new DomainError('not_found');
+  requireTeacherRead(db, teacherId, e.class_id);
+  return e;
+}
+
 // Coordinator: school-wide operational health only. No submission content, no feedback text.
 export function coordinatorOverview(db, coordinatorId, schoolId, now = new Date()) {
   requireCoordinator(db, coordinatorId, schoolId, 'view_school_overview');
